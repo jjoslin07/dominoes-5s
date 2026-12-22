@@ -1,0 +1,459 @@
+/* Fives trainer (spinner variant) — UI wiring. */
+'use strict';
+
+const PIP_MAP = { 0: [], 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+// Die-style pip positions as % of the half face (corners/edges with equal margins).
+const PIP_POS = {
+  0: [24, 24], 1: [50, 24], 2: [76, 24],
+  3: [24, 50], 4: [50, 50], 5: [76, 50],
+  6: [24, 76], 7: [50, 76], 8: [76, 76],
+};
+const CELL = 46; // px per half-cell (tile height / tile half-width)
+
+let game = null;
+let botTimer = null;
+let bannerTimer = null;
+let pendingTile = null;   // tile highlighted by Hint or awaiting an end choice
+let drag = null;          // { tile, srcEl, legal:Set, startX, startY, clone, over }
+let endAnchors = [];      // [{ x, y, node, edge, el }] in layout-box css px
+
+const $ = id => document.getElementById(id);
+const fmt = t => `[${t[0]}|${t[1]}]`;
+const isVertOrient = o => o === 'V' || o === 'XV';
+
+// ---------- lifecycle ----------
+
+function newGame() {
+  clearTimeout(botTimer);
+  clearTimeout(bannerTimer);
+  const numPlayers = parseInt($('sel-players').value, 10);
+  const target = parseInt($('sel-target').value, 10);
+  const names = ['You'];
+  for (let i = 1; i < numPlayers; i++) names.push(`Bot ${i}`);
+  game = new FivesGame({ numPlayers, targetScore: target, names });
+  game.players[0].human = true;
+  pendingTile = null;
+  render();
+  afterTurn();
+}
+
+function startNextHand() {
+  clearTimeout(bannerTimer);
+  $('banner').classList.add('hidden');
+  game.startNextHand();
+  pendingTile = null;
+  render();
+  afterTurn();
+}
+
+const difficulty = () => $('sel-difficulty').value;
+
+// ---------- rendering ----------
+
+function tileEl(tile, orient) {
+  const el = document.createElement('div');
+  const vert = isVertOrient(orient);
+  el.className = 'tile ' + (vert ? 'vert' : 'horiz');
+  // DOM order top-to-bottom / left-to-right; for vertical tiles the top half
+  // is tile[1] and the bottom half is tile[0].
+  const order = vert ? [1, 0] : [0, 1];
+  let first = true;
+  for (const i of order) {
+    if (!first) {
+      const d = document.createElement('div');
+      d.className = 'divider';
+      el.appendChild(d);
+    }
+    first = false;
+    const half = document.createElement('div');
+    half.className = 'half';
+    for (let k = 0; k < 9; k++) {
+      if (PIP_MAP[tile[i]].includes(k)) {
+        const p = document.createElement('div');
+        p.className = 'pip';
+        const [x, y] = PIP_POS[k];
+        p.style.left = x + '%';
+        p.style.top = y + '%';
+        half.appendChild(p);
+      }
+    }
+    el.appendChild(half);
+  }
+  return el;
+}
+
+const humanTurnActive = () => game && !game.handOver && !game.gameOver && game.turn === 0;
+
+function render() {
+  $('status-line').textContent = `Round ${game.roundNum} · target ${game.targetScore} · boneyard ${game.boneyard.length}`;
+  renderLine();
+  renderHand();
+  renderScores();
+  renderLog();
+  updateActionBar();
+}
+
+function layoutBounds() {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const n of game.layout.nodes.values()) {
+    const w = isVertOrient(n.orient) ? 1 : 2;
+    const h = isVertOrient(n.orient) ? 2 : 1;
+    minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + w - 1);
+    minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y + h - 1);
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+function renderLine() {
+  const lineEl = $('line');
+  lineEl.innerHTML = '';
+  endAnchors = [];
+  const L = game.layout;
+  if (L.nodes.size === 0) {
+    lineEl.innerHTML = '<span class="empty-line">The table is empty — the leader plays any tile. The first double played becomes the SPINNER.</span>';
+    return;
+  }
+  const b = layoutBounds();
+  const boxW = (b.maxX - b.minX + 1) * CELL;
+  const boxH = (b.maxY - b.minY + 1) * CELL;
+  const box = document.createElement('div');
+  box.className = 'layout-box';
+  box.style.width = boxW + 'px';
+  box.style.height = boxH + 'px';
+
+  for (const n of L.nodes.values()) {
+    const el = tileEl(n.tile, n.orient);
+    const left = (n.x - b.minX) * CELL;
+    const top = isVertOrient(n.orient) ? (b.maxY - n.y - 1) * CELL : (b.maxY - n.y) * CELL;
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+    if (n.spinner) {
+      const badge = document.createElement('span');
+      badge.className = 'spin-badge';
+      badge.textContent = 'spinner';
+      el.appendChild(badge);
+    }
+    box.appendChild(el);
+  }
+
+  // Open-end markers: where tiles can be attached right now.
+  for (const end of L.openEnds()) {
+    const pt = L.endPoint(end.node, end.edge);
+    const x = (pt.x - b.minX) * CELL;
+    const y = ((b.maxY + 1) - pt.y) * CELL;
+    const dot = document.createElement('div');
+    dot.className = 'end-dot';
+    dot.style.left = x + 'px';
+    dot.style.top = y + 'px';
+    box.appendChild(dot);
+    endAnchors.push({ x, y, node: end.node, edge: end.edge, el: dot });
+  }
+
+  lineEl.appendChild(box);
+}
+
+function renderHand() {
+  const handEl = $('hand');
+  handEl.innerHTML = '';
+  const p = game.players[0];
+  const myTurn = humanTurnActive();
+  $('hand-label').textContent = myTurn
+    ? 'Your turn — drag a glowing tile onto an open end (or tap it).'
+    : `Your hand · ${pipsOfTotal(p.hand)} pips`;
+
+  const playableKeys = new Set();
+  if (myTurn) for (const m of game.legalMoves()) playableKeys.add(tileKey(m.tile));
+
+  for (const t of p.hand) {
+    const el = tileEl(t, 'H');
+    if (myTurn && playableKeys.has(tileKey(t))) el.classList.add('playable');
+    else if (myTurn) el.classList.add('dimmed');
+    if (pendingTile && sameTile(pendingTile, t)) el.classList.add('suggested');
+    el.addEventListener('pointerdown', e => startDrag(e, el, t));
+    handEl.appendChild(el);
+  }
+}
+
+function renderScores() {
+  const sb = $('scoreboard');
+  sb.innerHTML = '';
+  game.players.forEach((p, i) => {
+    const row = document.createElement('div');
+    const active = !game.handOver && !game.gameOver && game.turn === i;
+    row.className = 'score-row' + (i === 0 ? ' you' : '') + (active ? ' turn' : '');
+    row.innerHTML = `<span class="name">${p.name}</span>` +
+      `<span>${p.score} pts<span class="pips"> · ${pipsOfTotal(p.hand)} pips · ${p.hand.length} tiles</span></span>`;
+    sb.appendChild(row);
+  });
+}
+
+function renderLog() {
+  const log = $('log');
+  log.innerHTML = '';
+  for (const e of game.events.slice(-60)) {
+    const d = document.createElement('div');
+    if (/scores \d+|dominoes|blocked/i.test(e.msg)) d.className = 'scored';
+    d.textContent = e.msg;
+    log.appendChild(d);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function updateActionBar() {
+  const myTurn = humanTurnActive();
+  $('btn-hint').disabled = !myTurn;
+  if (!pendingTile) clearMovePicker();
+}
+
+// ---------- end labels & move picker ----------
+
+function endLabel(node, edge) {
+  if (!node.double) {
+    if (isVertOrient(node.orient)) return edge === 'h0' ? 'the bottom of that arm' : 'the top of that arm';
+    return edge === 'h0' ? 'the left end of the line' : 'the right end of the line';
+  }
+  const g = node.sideGeom || {};
+  if (edge === 's0' || edge === 's1') {
+    const d = (g[edge] || '?').toLowerCase();
+    return `the ${d} side of the [${node.tile[0]}|${node.tile[1]}]`;
+  }
+  const which = node.orient === 'XV' ? (edge === 'e0' ? 'bottom' : 'top') : (edge === 'e0' ? 'left' : 'right');
+  return `the ${which} end of the [${node.tile[0]}|${node.tile[1]}]`;
+}
+
+function clearMovePicker() {
+  const pk = $('move-picker');
+  pk.innerHTML = '';
+  pk.classList.add('hidden');
+}
+
+// Show one button per legal end for a tile that fits several.
+function showMovePicker(t) {
+  const moves = game.legalMoves().filter(m => sameTile(m.tile, t));
+  if (moves.length <= 1) return;
+  const pk = $('move-picker');
+  pk.innerHTML = '';
+  const label = document.createElement('span');
+  label.textContent = 'Play on:';
+  pk.appendChild(label);
+  for (const m of moves) {
+    const b = document.createElement('button');
+    b.textContent = endLabel(m.node, m.edge);
+    b.addEventListener('click', () => doHumanMove(t, m.node, m.edge));
+    pk.appendChild(b);
+  }
+  pk.classList.remove('hidden');
+}
+
+// ---------- drag & drop ----------
+
+function legalMovesForTile(t) {
+  return game.legalMoves().filter(m => sameTile(m.tile, t));
+}
+
+function startDrag(e, srcEl, t) {
+  if (!humanTurnActive()) return;
+  const moves = legalMovesForTile(t);
+  if (moves.length === 0 && game.layout.nodes.size > 0) return; // not playable
+  e.preventDefault();
+  clearMovePicker();
+  drag = {
+    tile: t, srcEl, startX: e.clientX, startY: e.clientY, clone: null, over: null,
+    legal: new Set(moves.map(m => m.node ? `${m.node.id}:${m.edge}` : 'lead')),
+  };
+  window.addEventListener('pointermove', onDragMove);
+  window.addEventListener('pointerup', onDragUp);
+  window.addEventListener('pointercancel', cancelDrag);
+}
+
+function endDragListeners() {
+  window.removeEventListener('pointermove', onDragMove);
+  window.removeEventListener('pointerup', onDragUp);
+  window.removeEventListener('pointercancel', cancelDrag);
+}
+
+function beginVisualDrag(e) {
+  const clone = drag.srcEl.cloneNode(true);
+  clone.className = 'tile horiz drag-clone';
+  document.body.appendChild(clone);
+  drag.clone = clone;
+  drag.srcEl.classList.add('dragging-src');
+  positionClone(e.clientX, e.clientY);
+  // Highlight the open ends this tile can legally fill.
+  for (const a of endAnchors) {
+    if (drag.legal.has(`${a.node.id}:${a.edge}`)) a.el.classList.add('drop-ok');
+  }
+}
+
+function positionClone(x, y) {
+  const r = drag.clone.getBoundingClientRect();
+  drag.clone.style.left = (x - r.width / 2) + 'px';
+  drag.clone.style.top = (y - r.height / 2) + 'px';
+}
+
+// Nearest legal open end within reach of the pointer, or null.
+function dropTargetAt(x, y) {
+  if (game.layout.nodes.size === 0) {
+    const lr = $('line').getBoundingClientRect();
+    return x >= lr.left - 40 && x <= lr.right + 40 && y >= lr.top - 40 && y <= lr.bottom + 40 ? 'lead' : null;
+  }
+  let best = null, bestD = 36; // px reach
+  for (const a of endAnchors) {
+    if (!drag.legal.has(`${a.node.id}:${a.edge}`)) continue;
+    const boxRect = a.el.parentElement.getBoundingClientRect();
+    const ax = boxRect.left + a.x, ay = boxRect.top + a.y;
+    const d = Math.hypot(x - ax, y - ay);
+    if (d < bestD) { bestD = d; best = a; }
+  }
+  return best;
+}
+
+function updateDropHot(over) {
+  for (const a of endAnchors) a.el.classList.toggle('drop-hot', a === over);
+}
+
+function cleanupDragVisuals() {
+  if (drag && drag.clone) drag.clone.remove();
+  document.querySelectorAll('.tile.dragging-src').forEach(el => el.classList.remove('dragging-src'));
+  for (const a of endAnchors) a.el.classList.remove('drop-ok', 'drop-hot');
+}
+
+function onDragMove(e) {
+  if (!drag) return;
+  if (!drag.clone && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) beginVisualDrag(e);
+  if (drag.clone) {
+    positionClone(e.clientX, e.clientY);
+    const over = dropTargetAt(e.clientX, e.clientY);
+    if (over !== drag.over) { drag.over = over; updateDropHot(over); }
+  }
+}
+
+function onDragUp(e) {
+  if (!drag) return;
+  endDragListeners();
+  const d = drag;
+  drag = null;
+  cleanupDragVisuals();
+  if (d.clone) {
+    // Real drag: drop on a legal open end, otherwise snap back.
+    const target = dropTargetAt(e.clientX, e.clientY);
+    if (target === 'lead') doHumanMove(d.tile, null, null);
+    else if (target) doHumanMove(d.tile, target.node, target.edge);
+  } else {
+    onTileClick(d.tile); // simple tap → existing behavior
+  }
+}
+
+function cancelDrag() {
+  if (!drag) return;
+  endDragListeners();
+  drag = null;
+  cleanupDragVisuals();
+}
+
+// ---------- interaction ----------
+
+function onTileClick(t) {
+  if (!humanTurnActive()) return;
+  const moves = legalMovesForTile(t);
+  if (moves.length === 0) return; // not playable — ignore
+  pendingTile = null;
+  clearMovePicker();
+  if (game.layout.nodes.size === 0) { doHumanMove(t, null, null); return; } // lead
+  if (moves.length === 1) doHumanMove(t, moves[0].node, moves[0].edge);
+  else showMovePicker(t);
+}
+
+function doHumanMove(t, node, edge) {
+  pendingTile = null;
+  clearMovePicker();
+  game.play(t, node, edge);
+  render();
+  afterTurn();
+}
+
+// ---------- turn flow ----------
+
+function afterTurn() {
+  if (game.gameOver) {
+    showBanner('Game over', `${game.players[game.winner].name} wins the game!`, 'Play again', newGame);
+    return;
+  }
+  if (game.handOver) {
+    const w = game.winner != null ? game.players[game.winner] : null;
+    const msg = w ? `Hand over — ${w.name} takes the end-of-hand bonus.` : 'Hand blocked with a tie — no one scores.';
+    showBanner('Hand over', `${msg} Next hand starts in a few seconds…`, 'Next hand now', startNextHand);
+    bannerTimer = setTimeout(startNextHand, 4500);
+    return;
+  }
+  const cur = game.players[game.turn];
+  if (!cur.human) {
+    botTimer = setTimeout(botTurn, 750);
+  } else if (game.mustDraw()) {
+    // Forced draw sequence — resolve it automatically.
+    botTimer = setTimeout(() => { game.resolveDrawTurn(); render(); afterTurn(); }, 900);
+  }
+}
+
+function botTurn() {
+  if (!game || game.handOver || game.gameOver) return;
+  const cur = game.players[game.turn];
+  if (cur.human) return;
+  const m = chooseMove(game, difficulty());
+  if (!m) {
+    setCoach(`${cur.name} has no playable tile — must draw from the boneyard until one fits (or it runs out).`, []);
+    game.resolveDrawTurn();
+  } else {
+    const ev = evaluateMove(game, m); // capture reasons before applying the move
+    const where = m.node ? endLabel(m.node, m.edge) : 'the table (lead)';
+    setCoach(`${cur.name} played ${fmt(m.tile)} on ${where}.`, ev.reasons);
+    game.play(m.tile, m.node, m.edge);
+  }
+  render();
+  afterTurn();
+}
+
+// ---------- coach / hints ----------
+
+function setCoach(text, reasons) {
+  const el = $('coach-text');
+  el.innerHTML = '';
+  el.appendChild(document.createTextNode(text));
+  if (reasons.length) {
+    const ul = document.createElement('ul');
+    for (const r of reasons) {
+      const li = document.createElement('li');
+      li.textContent = r;
+      ul.appendChild(li);
+    }
+    el.appendChild(ul);
+  }
+}
+
+function showBanner(title, msg, btnLabel, fn) {
+  clearTimeout(bannerTimer);
+  const b = $('banner');
+  b.innerHTML = `<div class="card"><h3>${title}</h3><p>${msg}</p><button id="banner-btn">${btnLabel}</button></div>`;
+  $('banner-btn').addEventListener('click', () => { b.classList.add('hidden'); fn(); });
+  b.classList.remove('hidden');
+}
+
+// ---------- init ----------
+
+$('btn-new').addEventListener('click', newGame);
+$('btn-hint').addEventListener('click', () => {
+  if (!humanTurnActive()) return;
+  const h = hintFor(game);
+  if (h.type === 'draw') { setCoach(h.text, []); return; }
+  pendingTile = h.best.m.tile; // highlight the suggested tile + its end
+  render();
+  for (const a of endAnchors) {
+    const key = `${a.node.id}:${a.edge}`;
+    if (h.best.m.node && a.node === h.best.m.node && a.edge === h.best.m.edge) a.el.classList.add('drop-ok', 'hinted');
+    void key;
+  }
+  const where = h.best.m.node ? endLabel(h.best.m.node, h.best.m.edge) : 'the table (lead)';
+  setCoach(`Suggested: play ${fmt(h.best.m.tile)} on ${where}.`, h.best.reasons);
+});
+
+newGame();

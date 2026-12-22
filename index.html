@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fives — Domino Trainer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="title-block">
+    <h1>Fives <span class="sub">· domino trainer</span></h1>
+    <div id="status-line"></div>
+  </div>
+  <div class="controls">
+    <label>Players
+      <select id="sel-players"><option>2</option><option selected>3</option><option>4</option></select>
+    </label>
+    <label>Bots
+      <select id="sel-difficulty">
+        <option value="easy">Easy (random-ish)</option>
+        <option value="medium" selected>Medium (heuristic)</option>
+        <option value="hard">Hard (search)</option>
+      </select>
+    </label>
+    <label>Target
+      <select id="sel-target"><option>50</option><option selected>100</option><option>150</option></select>
+    </label>
+    <button id="btn-new">New game</button>
+  </div>
+</header>
+
+<main>
+  <aside class="sidebar">
+    <section class="panel" id="scoreboard"></section>
+    <section class="panel coach-panel">
+      <h2>AI coach</h2>
+      <div id="coach-text">Use <b>Hint</b> on your turn to see the best move and why. Bot moves are explained here too.</div>
+    </section>
+    <section class="panel log-panel">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </section>
+  </aside>
+
+  <section class="table-area">
+    <div id="line" class="line"><span class="empty-line">The line is empty — the leader plays any tile.</span></div>
+    <div id="hand-label"></div>
+    <div id="hand" class="hand"></div>
+    <div id="action-bar">
+      <button id="btn-hint">Hint</button>
+      <span id="move-picker" class="hidden"></span>
+    </div>
+  </section>
+</main>
+
+<div id="banner" class="hidden"></div>
+
+<details class="rules">
+  <summary>Rules (as implemented)</summary>
+  <ul>
+    <li><b>Fives scoring:</b> after every play, ALL open arm ends are totaled. If that total is a multiple of 5 (5, 10, 15…), you score it.</li>
+    <li><b>Doubles</b> are played crosswise in a T-shape and count <i>both halves</i> while they sit at the end of an arm with no tile on their free side (a [5|5] there is worth 10). Once extended, they stop counting. A lone lead tile counts both of its open halves.</li>
+    <li><b>The spinner:</b> the first double played in a hand becomes the spinner — it can grow up to four arms. Its two <i>sides</i> must be filled before its <i>ends</i> become playable; while its sides are still open it keeps counting both halves, and after that it contributes nothing (its ends only count once extended).</li>
+    <li><b>No playable tile?</b> Draw from the boneyard until you get one that fits an open end — a drawn playable tile must be played immediately. If the boneyard runs out and you're still stuck, you pass.</li>
+    <li><b>End of hand:</b> play your last tile ("domino") or everyone passes (blocked). The winner scores opponents' remaining pips, rounded to the nearest multiple of 5. Blocked hands are won by the fewest-pip player; ties score nothing.</li>
+    <li><b>Lead:</b> first hand is decided by lot (highest pip total leads); afterwards the hand's winner leads.</li>
+    <li>All players are dealt 7 tiles. With 4 players there is no boneyard — if you can't play, you just pass. First to the target score wins the game.</li>
+  </ul>
+</details>
+
+<script src="js/game.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
