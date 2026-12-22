@@ -272,13 +272,12 @@ function endDragListeners() {
   window.removeEventListener('pointercancel', cancelDrag);
 }
 
-function beginVisualDrag(e) {
+function beginVisualDrag() {
   const clone = drag.srcEl.cloneNode(true);
   clone.className = 'tile horiz drag-clone';
   document.body.appendChild(clone);
   drag.clone = clone;
   drag.srcEl.classList.add('dragging-src');
-  positionClone(e.clientX, e.clientY);
   // Highlight the open ends this tile can legally fill.
   for (const a of endAnchors) {
     if (drag.legal.has(`${a.node.id}:${a.edge}`)) a.el.classList.add('drop-ok');
@@ -292,14 +291,14 @@ function positionClone(x, y) {
 }
 
 // Nearest legal open end within reach of the pointer, or null.
-function dropTargetAt(x, y) {
+function dropTargetAt(x, y, legal) {
   if (game.layout.nodes.size === 0) {
     const lr = $('line').getBoundingClientRect();
     return x >= lr.left - 40 && x <= lr.right + 40 && y >= lr.top - 40 && y <= lr.bottom + 40 ? 'lead' : null;
   }
   let best = null, bestD = 36; // px reach
   for (const a of endAnchors) {
-    if (!drag.legal.has(`${a.node.id}:${a.edge}`)) continue;
+    if (!legal.has(`${a.node.id}:${a.edge}`)) continue;
     const boxRect = a.el.parentElement.getBoundingClientRect();
     const ax = boxRect.left + a.x, ay = boxRect.top + a.y;
     const d = Math.hypot(x - ax, y - ay);
@@ -312,18 +311,21 @@ function updateDropHot(over) {
   for (const a of endAnchors) a.el.classList.toggle('drop-hot', a === over);
 }
 
-function cleanupDragVisuals() {
-  if (drag && drag.clone) drag.clone.remove();
+function cleanupDragVisuals(d) {
+  if (d && d.clone) d.clone.remove();
   document.querySelectorAll('.tile.dragging-src').forEach(el => el.classList.remove('dragging-src'));
   for (const a of endAnchors) a.el.classList.remove('drop-ok', 'drop-hot');
 }
 
 function onDragMove(e) {
   if (!drag) return;
-  if (!drag.clone && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) beginVisualDrag(e);
+  if (!drag.clone && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) {
+    beginVisualDrag();
+    positionClone(e.clientX, e.clientY);
+  }
   if (drag.clone) {
     positionClone(e.clientX, e.clientY);
-    const over = dropTargetAt(e.clientX, e.clientY);
+    const over = dropTargetAt(e.clientX, e.clientY, drag.legal);
     if (over !== drag.over) { drag.over = over; updateDropHot(over); }
   }
 }
@@ -333,10 +335,10 @@ function onDragUp(e) {
   endDragListeners();
   const d = drag;
   drag = null;
-  cleanupDragVisuals();
+  cleanupDragVisuals(d);
   if (d.clone) {
     // Real drag: drop on a legal open end, otherwise snap back.
-    const target = dropTargetAt(e.clientX, e.clientY);
+    const target = dropTargetAt(e.clientX, e.clientY, d.legal);
     if (target === 'lead') doHumanMove(d.tile, null, null);
     else if (target) doHumanMove(d.tile, target.node, target.edge);
   } else {
@@ -347,8 +349,9 @@ function onDragUp(e) {
 function cancelDrag() {
   if (!drag) return;
   endDragListeners();
+  const d = drag;
   drag = null;
-  cleanupDragVisuals();
+  cleanupDragVisuals(d);
 }
 
 // ---------- interaction ----------
