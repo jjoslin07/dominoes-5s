@@ -117,6 +117,12 @@ function renderLine() {
   const b = layoutBounds();
   const boxW = (b.maxX - b.minX + 1) * CELL;
   const boxH = (b.maxY - b.minY + 1) * CELL;
+  // Auto-zoom: the camera scale is computed first so markers can keep a
+  // constant on-screen size at any zoom. The whole board scales down so the
+  // entire line always fits in the visible table area — no scrolling.
+  const avail = boardAvail();
+  const scale = avail ? Math.min(1, avail.w / boxW, avail.h / boxH) : 1;
+  boardScale = scale;
   const box = document.createElement('div');
   box.className = 'layout-box';
   box.style.width = boxW + 'px';
@@ -132,12 +138,15 @@ function renderLine() {
       const badge = document.createElement('span');
       badge.className = 'spin-badge';
       badge.textContent = 'spinner';
+      badge.style.fontSize = Math.max(9, 9 / scale) + 'px'; // constant screen size
       el.appendChild(badge);
     }
     box.appendChild(el);
   }
 
-  // Open-end markers: where tiles can be attached right now.
+  // Open-end markers: where tiles can be attached right now. Dots are sized
+  // in layout px so they keep a constant, aimable on-screen size at any zoom.
+  const dotPx = Math.max(14, Math.min(48, 14 / scale));
   for (const end of L.openEnds()) {
     const pt = L.endPoint(end.node, end.edge);
     const x = (pt.x - b.minX) * CELL;
@@ -146,15 +155,12 @@ function renderLine() {
     dot.className = 'end-dot';
     dot.style.left = x + 'px';
     dot.style.top = y + 'px';
+    dot.style.width = dotPx + 'px';
+    dot.style.height = dotPx + 'px';
     box.appendChild(dot);
     endAnchors.push({ x, y, node: end.node, edge: end.edge, el: dot });
   }
 
-  // Auto-zoom: scale the whole board down so the entire line always fits in
-  // the visible table area — the camera never needs to scroll.
-  const avail = boardAvail();
-  const scale = avail ? Math.min(1, avail.w / boxW, avail.h / boxH) : 1;
-  boardScale = scale;
   const wrap = document.createElement('div');
   wrap.className = 'layout-scale';
   wrap.style.width = boxW * scale + 'px';
@@ -315,21 +321,31 @@ function positionClone(x, y) {
   drag.clone.style.top = (y - r.height / 2) + 'px';
 }
 
+// Drop reach in screen px. Grows as the board zooms out so open ends stay
+// easy to hit when tiles are small on screen.
+function dropReach() { return Math.max(48, 30 / boardScale); }
+
+// All legal open ends for this drag, sorted by screen distance to (x,y).
+function legalEndsNear(x, y, legal) {
+  const out = [];
+  for (const a of endAnchors) {
+    if (!legal.has(`${a.node.id}:${a.edge}`)) continue;
+    const boxRect = a.el.parentElement.getBoundingClientRect();
+    const ax = boxRect.left + a.x * boardScale, ay = boxRect.top + a.y * boardScale;
+    out.push({ a, d: Math.hypot(x - ax, y - ay) });
+  }
+  out.sort((p, q) => p.d - q.d);
+  return out;
+}
+
 // Nearest legal open end within reach of the pointer, or null.
 function dropTargetAt(x, y, legal) {
   if (game.layout.nodes.size === 0) {
     const lr = $('line').getBoundingClientRect();
     return x >= lr.left - 40 && x <= lr.right + 40 && y >= lr.top - 40 && y <= lr.bottom + 40 ? 'lead' : null;
   }
-  let best = null, bestD = 36; // px reach
-  for (const a of endAnchors) {
-    if (!legal.has(`${a.node.id}:${a.edge}`)) continue;
-    const boxRect = a.el.parentElement.getBoundingClientRect();
-    const ax = boxRect.left + a.x * boardScale, ay = boxRect.top + a.y * boardScale;
-    const d = Math.hypot(x - ax, y - ay);
-    if (d < bestD) { bestD = d; best = a; }
-  }
-  return best;
+  const near = legalEndsNear(x, y, legal).filter(p => p.d <= dropReach());
+  return near.length ? near[0].a : null;
 }
 
 function updateDropHot(over) {
@@ -362,10 +378,22 @@ function onDragUp(e) {
   drag = null;
   cleanupDragVisuals(d);
   if (d.clone) {
-    // Real drag: drop on a legal open end, otherwise snap back.
-    const target = dropTargetAt(e.clientX, e.clientY, d.legal);
-    if (target === 'lead') doHumanMove(d.tile, null, null);
-    else if (target) doHumanMove(d.tile, target.node, target.edge);
+    if (game.layout.nodes.size === 0) {
+      if (dropTargetAt(e.clientX, e.clientY, d.legal) === 'lead') doHumanMove(d.tile, null, null);
+      return;
+    }
+    const near = legalEndsNear(e.clientX, e.clientY, d.legal).filter(p => p.d <= dropReach());
+    if (near.length === 1 || (near.length > 1 && near[1].d - near[0].d >= 12)) {
+      // Clear single target — or a nearest end clearly ahead of the rest.
+      doHumanMove(d.tile, near[0].a.node, near[0].a.edge);
+    } else if (near.length > 1) {
+      // Right between two open ends: don't guess, let the player choose.
+      onTileClick(d.tile);
+    } else {
+      // Missed every end: forgive a near miss when the tile fits only one end.
+      const all = legalEndsNear(e.clientX, e.clientY, d.legal);
+      if (all.length === 1 && all[0].d <= 120) doHumanMove(d.tile, all[0].a.node, all[0].a.edge);
+    }
   } else {
     onTileClick(d.tile); // simple tap → existing behavior
   }
@@ -482,10 +510,12 @@ $('btn-hint').addEventListener('click', () => {
   if (h.type === 'draw') { setCoach(h.text, []); return; }
   pendingTile = h.best.m.tile; // highlight the suggested tile + its end
   render();
+  // Show EVERY end the suggested tile can legally fill — the white one is the
+  // recommended move, the green ones are the player's other options.
+  const tileEnds = new Set(legalMovesForTile(h.best.m.tile).map(m => m.node ? `${m.node.id}:${m.edge}` : 'lead'));
   for (const a of endAnchors) {
-    const key = `${a.node.id}:${a.edge}`;
+    if (tileEnds.has(`${a.node.id}:${a.edge}`)) a.el.classList.add('drop-ok');
     if (h.best.m.node && a.node === h.best.m.node && a.edge === h.best.m.edge) a.el.classList.add('drop-ok', 'hinted');
-    void key;
   }
   const where = h.best.m.node ? endLabel(h.best.m.node, h.best.m.edge) : 'the table (lead)';
   setCoach(`Suggested: play ${fmt(h.best.m.tile)} on ${where}.`, h.best.reasons);

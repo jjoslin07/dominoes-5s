@@ -74,8 +74,9 @@ vm.runInContext(`
     get game() { return game; },
     get anchors() { return endAnchors; },
     get boardScale() { return boardScale; },
-    humanTurnActive, legalMovesForTile,
+    humanTurnActive, legalMovesForTile, doHumanMove, newGame,
     startDrag, onDragMove, onDragUp, renderLine,
+    legalEndsNear, dropReach,
     same: (a, b) => sameTile(a, b),
   };
 `, ctx);
@@ -89,6 +90,25 @@ async function waitForHumanTurn() {
     await sleep(100);
   }
   throw new Error('never reached a playable human turn');
+}
+
+// Wait for a human turn where a hand tile fits 2+ different open ends.
+async function waitForMultiEndTurn() {
+  for (let i = 0; i < 300; i++) {
+    if (app.game && app.game.gameOver) app.newGame();
+    const g = app.game;
+    if (g && app.humanTurnActive() && !g.mustDraw()) {
+      for (const t of g.players[0].hand) {
+        const ms = app.legalMovesForTile(t).filter(m => m.node);
+        if (ms.length >= 2) return { g, tile: t, moves: ms };
+      }
+      // Keep the game progressing.
+      const any = g.legalMoves();
+      if (any.length > 0) app.doHumanMove(any[0].tile, any[0].node, any[0].edge);
+    }
+    await sleep(100);
+  }
+  throw new Error('never reached a multi-end human turn');
 }
 
 function dragToAndDrop(tile, x, y) {
@@ -138,6 +158,52 @@ function dragToAndDrop(tile, x, y) {
       !!(box && box.style.transform && /^scale\(0\./.test(box.style.transform)));
     check('boardScale tracks the applied fit scale', app.boardScale > 0 && app.boardScale < 1);
     line.clientWidth = 0; line.clientHeight = 0; // back to headless defaults
+  }
+
+  // Case 4: the user's "it only lets me play where the hint wants" report.
+  // When a drop lands BETWEEN two legal ends, the game must not guess — it
+  // must let the player choose (move picker) instead of forcing one end.
+  {
+    const { g, tile, moves } = await waitForMultiEndTurn();
+    const lineEl = documentStub.getElementById('line');
+    lineEl.clientWidth = 60; lineEl.clientHeight = 60; // forces scale < 1
+    app.renderLine();
+    const scale = app.boardScale;
+    check('ambiguous-drop test runs zoomed out', scale > 0 && scale < 1);
+    const wrapEl = lineEl.children[lineEl.children.length - 1];
+    const boxEl = wrapEl.children[0];
+    const OX = 100, OY = 100;
+    boxEl.getBoundingClientRect = () => ({ left: OX, top: OY, right: 0, bottom: 0, width: 0, height: 0 });
+    const sp = a => ({ x: OX + a.x * scale, y: OY + a.y * scale });
+    const opts = moves.map(m => app.anchors.find(a => a.node === m.node && a.edge === m.edge))
+                      .filter(a => a);
+    const legalSet = new Set(moves.map(m => `${m.node.id}:${m.edge}`));
+    // Find a point that is genuinely ambiguous: within reach of two of this
+    // tile's legal ends with no clear winner.
+    let mid = null;
+    outer:
+    for (let i = 0; i < opts.length; i++) {
+      for (let j = i + 1; j < opts.length; j++) {
+        const p = sp(opts[i]), q = sp(opts[j]);
+        const cand = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+        const near = app.legalEndsNear(cand.x, cand.y, legalSet);
+        const inReach = near.filter(o => o.d <= app.dropReach());
+        if (inReach.length >= 2 && inReach[1].d - inReach[0].d < 12 &&
+            inReach.slice(0, 2).every(o => o.a === opts[i] || o.a === opts[j])) {
+          mid = cand; break outer;
+        }
+      }
+    }
+    check('an ambiguous drop position exists between two legal ends', !!mid);
+    if (mid) {
+      const hand0 = app.game.players[0].hand.length;
+      dragToAndDrop(tile, mid.x, mid.y);
+      check('ambiguous drop does not auto-play the tile', app.game.players[0].hand.length === hand0);
+      const pk = documentStub.getElementById('move-picker');
+      check('ambiguous drop offers the move picker', !pk.classList.contains('hidden') && pk.children.length >= 2);
+      pk.children.length = 0; pk.classList.add('hidden');
+    }
+    lineEl.clientWidth = 0; lineEl.clientHeight = 0;
   }
 
   // The user's exact complaint: no floating clone left behind after a drop.
