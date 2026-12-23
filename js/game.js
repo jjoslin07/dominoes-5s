@@ -56,19 +56,14 @@ function roundToFive(n) { // 1-2 down, 3-4 up
 
 // ---------- layout tree ----------
 //
-// Coordinates are grid units (1/4 of a tile's long side). A tile occupies a
-// 4x2 or 2x4 grid block, so a crosswise double can be centered exactly on an
-// arm's centerline or on another double's center — as in the physical game.
-//
 // Each placed tile is a node:
 //   { id, tile:[a,b], double, spinner,
 //     parent: parentId|null, attachEdge: this node's own consumed edge
-//       ('h0'/'h1' for simple children — the half that faces the parent;
-//       's0' for doubles — one side is consumed by convention),
+//       ('h0' for simple children — their index-0 half always faces the
+//       parent; 's0' for doubles — one side is consumed by convention),
 //     parentEdge: the parent's edge this child filled (the move target),
 //     orient: 'H','V' or crosswise 'XH'/'XV',
-//     x,y: H/XH — top-left of the 4x2 block; V/XV — bottom-left of the 2x4
-//          block (tile[0] is the left/bottom half),
+//     x,y: cell of tile[0] (bottom half for V/XV tiles),
 //     sideGeom: doubles only — {s0:'W'|'E'|'N'|'S', s1:<other>} }
 //
 // A node's open attachment points are derived on demand by openEnds():
@@ -127,66 +122,33 @@ class Layout {
     const need = this.endValue(p, edge);
 
     // Placement table: (parent orient, filled edge) -> child position and the
-    // child half that faces the parent. Coordinates are y-up. Blocks:
-    //   H/XH: 4 wide x 2 tall, (x,y) = top-left
-    //   V/XV: 2 wide x 4 tall, (x,y) = bottom-left
-    // Arms continue straight; a double always sits centered — on the arm's
-    // centerline (straddling it) or on another double's center.
+    // child half that faces the parent. Coordinates are y-up; a node's (x,y)
+    // is its tile[0] cell (bottom half for V/XV tiles).
+    // Note: in negative directions a T-shaped double sits one cell closer
+    // than a simple tile (it attaches half-to-half inline, sticking out).
     let orient, x, y, facing;
     if (p.orient === 'H') {
-      // p block: x∈[p.x, p.x+4), y∈[p.y, p.y+2); centerline y = p.y+1
-      if (edge === 'h1') {
-        if (node.double) { orient = 'XV'; x = p.x + 4; y = p.y - 1; facing = 0; }
-        else             { orient = 'H';  x = p.x + 4; y = p.y;     facing = 0; }
-      } else {
-        if (node.double) { orient = 'XV'; x = p.x - 2; y = p.y - 1; facing = 1; }
-        else             { orient = 'H';  x = p.x - 4; y = p.y;     facing = 1; }
-      }
+      if (edge === 'h1') { orient = node.double ? 'XV' : 'H'; x = p.x + 2; y = p.y; facing = 0; }
+      else               { orient = node.double ? 'XV' : 'H'; x = node.double ? p.x - 1 : p.x - 2; y = p.y; facing = 1; }
     } else if (p.orient === 'V') {
-      // p block: x∈[p.x, p.x+2), y∈[p.y, p.y+4); centerline x = p.x+1
-      if (edge === 'h1') {
-        if (node.double) { orient = 'XH'; x = p.x - 1; y = p.y + 4; facing = 0; }
-        else             { orient = 'V';  x = p.x;     y = p.y + 4; facing = 0; }
-      } else {
-        if (node.double) { orient = 'XH'; x = p.x - 1; y = p.y - 2; facing = 1; }
-        else             { orient = 'V';  x = p.x;     y = p.y - 4; facing = 1; }
-      }
+      if (edge === 'h1') { orient = node.double ? 'XH' : 'V'; x = p.x; y = p.y + 2; facing = 0; }
+      else               { orient = node.double ? 'XH' : 'V'; x = p.x; y = node.double ? p.y - 1 : p.y - 2; facing = 1; }
     } else if (p.orient === 'XV') {
-      // p block: x∈[p.x, p.x+2), y∈[p.y, p.y+4); center (p.x+1, p.y+2)
       const d = p.sideGeom[edge];
       if (edge === 's0' || edge === 's1') {
-        if (d === 'E') {
-          if (node.double) { orient = 'XV'; x = p.x + 2; y = p.y;     facing = 0; } // side by side
-          else             { orient = 'H';  x = p.x + 2; y = p.y + 1; facing = 0; } // centered on p
-        } else { // W
-          if (node.double) { orient = 'XV'; x = p.x - 2; y = p.y;     facing = 1; }
-          else             { orient = 'H';  x = p.x - 4; y = p.y + 1; facing = 1; }
-        }
-      } else if (edge === 'e1') {
-        if (node.double) { orient = 'XH'; x = p.x - 1; y = p.y + 4; facing = 0; }
-        else             { orient = 'V';  x = p.x;     y = p.y + 4; facing = 0; }
-      } else { // e0
-        if (node.double) { orient = 'XH'; x = p.x - 1; y = p.y - 2; facing = 1; }
-        else             { orient = 'V';  x = p.x;     y = p.y - 4; facing = 1; }
-      }
+        orient = node.double ? 'XV' : 'H';
+        x = (d === 'E') ? p.x + 1 : (node.double ? p.x - 1 : p.x - 2);
+        y = p.y; facing = (d === 'E') ? 0 : 1;
+      } else if (edge === 'e1') { orient = node.double ? 'XH' : 'V'; x = p.x; y = p.y + 2; facing = 0; }
+      else                      { orient = node.double ? 'XH' : 'V'; x = p.x; y = node.double ? p.y - 1 : p.y - 2; facing = 1; }
     } else { // XH
-      // p block: x∈[p.x, p.x+4), y∈[p.y, p.y+2); center (p.x+2, p.y+1)
       const d = p.sideGeom[edge];
       if (edge === 's0' || edge === 's1') {
-        if (d === 'N') {
-          if (node.double) { orient = 'XH'; x = p.x;     y = p.y + 2; facing = 0; } // side by side
-          else             { orient = 'V';  x = p.x + 1; y = p.y + 2; facing = 0; } // centered on p
-        } else { // S
-          if (node.double) { orient = 'XH'; x = p.x;     y = p.y - 2; facing = 1; }
-          else             { orient = 'V';  x = p.x + 1; y = p.y - 4; facing = 1; } // V block is 4 tall: top edge lands on p's bottom edge
-        }
-      } else if (edge === 'e1') {
-        if (node.double) { orient = 'XV'; x = p.x + 4; y = p.y - 1; facing = 0; }
-        else             { orient = 'H';  x = p.x + 4; y = p.y;     facing = 0; }
-      } else { // e0
-        if (node.double) { orient = 'XV'; x = p.x - 2; y = p.y - 1; facing = 1; }
-        else             { orient = 'H';  x = p.x - 4; y = p.y;     facing = 1; }
-      }
+        orient = node.double ? 'XH' : 'V';
+        x = p.x; y = (d === 'N') ? p.y + 1 : (node.double ? p.y - 1 : p.y - 2);
+        facing = (d === 'N') ? 0 : 1;
+      } else if (edge === 'e1') { orient = node.double ? 'XH' : 'H'; x = p.x + 2; y = p.y; facing = 0; }
+      else                      { orient = node.double ? 'XH' : 'H'; x = node.double ? p.x - 1 : p.x - 2; y = p.y; facing = 1; }
     }
 
     // Orient the tile so half `facing` carries the matching value.
@@ -199,18 +161,12 @@ class Layout {
 
     if (node.double) {
       // One side is consumed by the attachment; record which one faces p.
-      // (toward must be on the child's own axis: E/W for XV, N/S for XH.)
       node.attachEdge = 's0';
       let toward;
       if (p.orient === 'H') toward = (edge === 'h1') ? 'W' : 'E';
       else if (p.orient === 'V') toward = (edge === 'h1') ? 'S' : 'N';
-      else if (p.orient === 'XV') {
-        if (edge === 's0' || edge === 's1') toward = p.sideGeom[edge] === 'E' ? 'W' : 'E';
-        else toward = (edge === 'e1') ? 'S' : 'N';
-      } else { // XH
-        if (edge === 's0' || edge === 's1') toward = p.sideGeom[edge] === 'N' ? 'S' : 'N';
-        else toward = (edge === 'e1') ? 'W' : 'E';
-      }
+      else if (p.orient === 'XV') toward = p.sideGeom[edge] === 'E' ? 'W' : 'E';
+      else toward = p.sideGeom[edge] === 'N' ? 'S' : 'N';
       const other = { W: 'E', E: 'W', N: 'S', S: 'N' }[toward];
       node.sideGeom = { s0: toward, s1: other };
       if (!this.spinnerId) { this.spinnerId = id; node.spinner = true; }
@@ -228,30 +184,28 @@ class Layout {
 
   placeCells(node, x, y) {
     node.x = x; node.y = y;
-    // Mark the tile's full grid block (4x2 or 2x4) for collision checking.
-    const horiz = node.orient === 'H' || node.orient === 'XH';
-    const w = horiz ? 4 : 2, h = horiz ? 2 : 4;
-    for (let cx = 0; cx < w; cx++) for (let cy = 0; cy < h; cy++) {
-      this.cells.set(this.cellKey(x + cx, y + cy), node.id);
-    }
+    const cells = (node.orient === 'H' || node.orient === 'XH')
+      ? [[x, y], [x + 1, y]]
+      : [[x, y], [x, y + 1]]; // V/XV: tile[0] is the bottom half
+    for (const [cx, cy] of cells) this.cells.set(this.cellKey(cx, cy), node.id);
   }
 
-  // Center point (continuous coords, grid units) of an open edge — used by
-  // the UI to position drop markers.
+  // Center point (continuous coords) of an open edge — used by the UI to
+  // position drop markers.
   endPoint(node, edge) {
     const p = node;
-    if (p.orient === 'H') return { x: p.x + (edge === 'h1' ? 4 : 0), y: p.y + 1 };
-    if (p.orient === 'V') return { x: p.x + 1, y: p.y + (edge === 'h1' ? 4 : 0) };
+    if (p.orient === 'H') return { x: p.x + (edge === 'h1' ? 2 : 0), y: p.y + 0.5 };
+    if (p.orient === 'V') return { x: p.x + 0.5, y: p.y + (edge === 'h1' ? 2 : 0) };
     const g = p.sideGeom || {};
     if (edge === 's0' || edge === 's1') {
       const d = g[edge];
-      if (p.orient === 'XV') return { x: p.x + (d === 'E' ? 2 : 0), y: p.y + 2 };
-      return { x: p.x + 2, y: p.y + (d === 'N' ? 2 : 0) }; // XH
+      if (p.orient === 'XV') return { x: p.x + (d === 'E' ? 1 : 0), y: p.y + 1 };
+      return { x: p.x + 1, y: p.y + (d === 'N' ? 1 : 0) }; // XH
     }
     if (p.orient === 'XV') {
-      return edge === 'e1' ? { x: p.x + 1, y: p.y + 4 } : { x: p.x + 1, y: p.y };
+      return edge === 'e1' ? { x: p.x + 0.5, y: p.y + 2 } : { x: p.x + 0.5, y: p.y };
     }
-    return edge === 'e1' ? { x: p.x + 4, y: p.y + 1 } : { x: p.x, y: p.y + 1 }; // XH ends
+    return edge === 'e1' ? { x: p.x + 2, y: p.y + 0.5 } : { x: p.x, y: p.y + 0.5 }; // XH halves
   }
 
   childrenOf(id) {
