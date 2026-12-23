@@ -303,7 +303,18 @@ function renderScores() {
     const active = !game.handOver && !game.gameOver && game.turn === i;
     row.className = 'score-row' + (i === 0 ? ' you' : '') + (active ? ' turn' : '');
     row.innerHTML = `<span class="name">${p.name}</span>` +
-      `<span>${p.score} pts<span class="pips"> · ${pipsOfTotal(p.hand)} pips · ${p.hand.length} tiles</span></span>`;
+      `<span>${p.score} pts<span class="pips"> · ${pipsOfTotal(p.hand)} pips</span></span>`;
+    // Bots show their hand as a fan of face-down tiles (one per tile held).
+    if (!p.human) {
+      const hand = document.createElement('div');
+      hand.className = 'bot-hand';
+      for (let k = 0; k < p.hand.length; k++) {
+        const t = document.createElement('span');
+        t.className = 'mini-back';
+        hand.appendChild(t);
+      }
+      row.appendChild(hand);
+    }
     sb.appendChild(row);
   });
 }

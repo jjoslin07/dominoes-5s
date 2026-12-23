@@ -95,7 +95,24 @@ main {
 }
 .panel h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 
-.score-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 2px; font-size: 14px; }
+.score-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 2px; font-size: 14px; flex-wrap: wrap; }
+
+/* Bot hands: a small fan of face-down tiles, one per tile held. */
+.bot-hand { display: flex; align-items: flex-end; width: 100%; margin-top: 6px; min-height: 14px; }
+.mini-back {
+  width: 26px;
+  height: 13px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  background:
+    radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0) 45%),
+    linear-gradient(165deg, #eee5d0 0%, #e6dbc2 55%, #d8cca9 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.6),
+    inset 0 2px 4px rgba(110, 92, 60, 0.28),
+    0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.bot-hand .mini-back + .mini-back { margin-left: -15px; }
 .score-row .name { font-weight: 600; }
 .score-row.you .name { color: var(--accent); }
 .score-row.turn .name::after { content: " ●"; color: var(--good); }
