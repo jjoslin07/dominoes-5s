@@ -26,6 +26,12 @@
     <label>Target
       <select id="sel-target"><option>50</option><option selected>100</option><option>150</option></select>
     </label>
+    <label>Coach
+      <span class="switch">
+        <input type="checkbox" id="coach-toggle" checked>
+        <span class="slider"></span>
+      </span>
+    </label>
     <button id="btn-new">New game</button>
   </div>
 </header>
@@ -33,7 +39,7 @@
 <main>
   <aside class="sidebar">
     <section class="panel" id="scoreboard"></section>
-    <section class="panel coach-panel">
+    <section class="panel coach-panel" id="coach-panel">
       <h2>AI coach</h2>
       <div id="coach-text">Use <b>Hint</b> on your turn to see the best move and why. Bot moves are explained here too.</div>
     </section>

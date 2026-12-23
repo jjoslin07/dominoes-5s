@@ -15,7 +15,7 @@ python3 -m http.server 8080
 
 - 2–4 players (you + AI bots), 7 tiles each, play to a target score (50 / 100 / 150)
 - AI difficulty: Easy (random-ish), Medium (heuristic), Hard (Monte Carlo tree search)
-- Teaching mode: the **Hint** button shows the best move *and explains why* (immediate scores, setting up future scores, spinner/arm control, pip-count management). The AI coach panel also narrates what every bot did and why.
+- Teaching mode: the **Hint** button shows the best move *and explains why* (immediate scores, setting up future scores, spinner/arm control, pip-count management). The AI coach panel also narrates what every bot did and why — toggle it on/off with the Coach switch in the header (your choice is remembered).
 - Drag a tile onto any open end to play it (tap/click works too, with a picker when a tile fits several ends). Open-end dots stay full-size at any zoom, the drop target is forgiving, and a drop between two ends always asks which one you meant instead of guessing
 - Auto-zoom: the table is a fixed viewport and the whole line scales down as it grows, so the entire playing field is always visible without scrolling
 - Boneyard with draw animation: when you can't play, face-down tiles sit off to the side of your hand — click to draw them one at a time, each flips over in your hand; a drawn tile that fits must be played, an empty boneyard means you pass

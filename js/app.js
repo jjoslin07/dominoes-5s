@@ -49,6 +49,7 @@ function startNextHand() {
 }
 
 const difficulty = () => $('sel-difficulty').value;
+const coachEnabled = () => !!$('coach-toggle').checked;
 
 // ---------- rendering ----------
 
@@ -556,12 +557,14 @@ function botTurn() {
   if (cur.human) return;
   const m = chooseMove(game, difficulty());
   if (!m) {
-    setCoach(`${cur.name} has no playable tile — must draw from the boneyard until one fits (or it runs out).`, []);
+    if (coachEnabled()) setCoach(`${cur.name} has no playable tile — must draw from the boneyard until one fits (or it runs out).`, []);
     game.resolveDrawTurn();
   } else {
-    const ev = evaluateMove(game, m); // capture reasons before applying the move
-    const where = m.node ? endLabel(m.node, m.edge) : 'the table (lead)';
-    setCoach(`${cur.name} played ${fmt(m.tile)} on ${where}.`, ev.reasons);
+    if (coachEnabled()) {
+      const ev = evaluateMove(game, m); // capture reasons before applying the move
+      const where = m.node ? endLabel(m.node, m.edge) : 'the table (lead)';
+      setCoach(`${cur.name} played ${fmt(m.tile)} on ${where}.`, ev.reasons);
+    }
     game.play(m.tile, m.node, m.edge);
   }
   render();
@@ -594,6 +597,17 @@ function showBanner(title, msg, btnLabel, fn) {
 }
 
 // ---------- init ----------
+
+// Coach on/off — hides the coach panel and stops narrating bot moves.
+// The choice is remembered between sessions (Hint always keeps working).
+try {
+  if (localStorage.getItem('fives-coach') === '0') $('coach-toggle').checked = false;
+} catch (e) { /* headless test env has no localStorage */ }
+$('coach-toggle').addEventListener('change', () => {
+  $('coach-panel').classList.toggle('hidden', !coachEnabled());
+  try { localStorage.setItem('fives-coach', coachEnabled() ? '1' : '0'); } catch (e) { /* ignore */ }
+});
+$('coach-panel').classList.toggle('hidden', !coachEnabled());
 
 // Refit the board (auto-zoom) when the window resizes.
 let resizeTimer = null;
