@@ -10,12 +10,15 @@ let collisions = 0, movesChecked = 0;
 function checkLayout(L) {
   const seen = new Map();
   for (const n of L.nodes.values()) {
+    // A tile occupies a 4x2 or 2x4 grid block (grid unit = 1/4 tile long side).
     const vert = n.orient === 'V' || n.orient === 'XV';
-    const cells = vert ? [[n.x, n.y], [n.x, n.y + 1]] : [[n.x, n.y], [n.x + 1, n.y]];
-    for (const [cx, cy] of cells) {
-      const k = cx + ',' + cy;
-      if (seen.has(k)) { collisions++; console.log(`OVERLAP at ${k}: node ${seen.get(k)} vs node ${n.id} (${JSON.stringify(n.tile)})`); }
-      seen.set(k, n.id);
+    const w = vert ? 2 : 4, h = vert ? 4 : 2;
+    for (let cx = 0; cx < w; cx++) {
+      for (let cy = 0; cy < h; cy++) {
+        const k = (n.x + cx) + ',' + (n.y + cy);
+        if (seen.has(k)) { collisions++; console.log(`OVERLAP at ${k}: node ${seen.get(k)} vs node ${n.id} (${JSON.stringify(n.tile)})`); }
+        seen.set(k, n.id);
+      }
     }
   }
 }
