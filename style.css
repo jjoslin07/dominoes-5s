@@ -241,8 +241,8 @@ main {
   animation: draw-pulse 1.3s ease-in-out infinite;
 }
 @keyframes draw-pulse {
-  0%, 100% { box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25), 0 2px 5px rgba(0, 0, 0, 0.5); }
-  50% { box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25), 0 0 14px 3px rgba(123, 216, 143, 0.65); }
+  0%, 100% { box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.9), inset 0 -2px 4px rgba(133, 113, 74, 0.28), inset 1px 0 1px rgba(255, 255, 255, 0.4), 0 2px 5px rgba(0, 0, 0, 0.5); }
+  50% { box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.9), inset 0 -2px 4px rgba(133, 113, 74, 0.28), inset 1px 0 1px rgba(255, 255, 255, 0.4), 0 0 14px 3px rgba(123, 216, 143, 0.75); }
 }
 .bone-count {
   position: absolute;
@@ -258,19 +258,32 @@ main {
 }
 .bone-empty { position: absolute; left: 0; top: 20px; font-size: 12px; color: var(--muted); width: 100%; text-align: center; }
 
-/* Face-down tile (domino back) */
+/* Face-down tile (domino back) — same ivory body as the board tiles, with a
+   subtle center groove so it still reads as face-down. */
 .tile-back {
+  position: relative;
   width: 92px;
   height: 46px;
   border-radius: 8px;
   background:
-    radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 45%),
-    linear-gradient(165deg, #4d4d4d 0%, #2d2d2d 55%, #1d1d1d 100%);
-  border: 1px solid #000;
+    radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 45%),
+    linear-gradient(165deg, #f8f2e2 0%, #f1e9d3 55%, #e6dcc2 100%);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.25),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.4),
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    inset 0 -2px 4px rgba(133, 113, 74, 0.28),
+    inset 1px 0 1px rgba(255, 255, 255, 0.4),
     0 2px 5px rgba(0, 0, 0, 0.5);
+}
+.tile-back::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  background: linear-gradient(180deg, rgba(46, 39, 26, 0.28), rgba(30, 25, 16, 0.5) 50%, rgba(46, 39, 26, 0.28));
 }
 
 /* Draw flip animation: a freshly drawn tile lands face-down in the hand,
