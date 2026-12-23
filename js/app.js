@@ -89,11 +89,24 @@ const humanTurnActive = () => game && !game.handOver && !game.gameOver && game.t
 function render() {
   $('status-line').textContent = `Round ${game.roundNum} · target ${game.targetScore} · boneyard ${game.boneyard.length}`;
   renderLine();
+  renderCount();
   renderHand();
   renderBoneyard();
   renderScores();
   renderLog();
   updateActionBar();
+}
+
+// Live Fives count: the running total of all open arm ends, shown in the
+// corner of the table. Glows green when it's a multiple of 5 (a score).
+function renderCount() {
+  const lineEl = $('line');
+  const total = game.layout.scoreTotal();
+  const scoring = total % 5 === 0 && total > 0;
+  const badge = document.createElement('div');
+  badge.className = 'board-count' + (scoring ? ' scoring' : '');
+  badge.textContent = scoring ? `Count ${total} — FIVES!` : `Count ${total}`;
+  lineEl.appendChild(badge);
 }
 
 // Boneyard: a deck of face-down tiles off to the right of the hand. In draw

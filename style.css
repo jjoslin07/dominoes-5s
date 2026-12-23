@@ -98,6 +98,26 @@ main {
   padding: 26px;
 }
 .empty-line { color: var(--muted); font-size: 14px; }
+.board-count {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 4;
+  background: rgba(10, 18, 15, 0.55);
+  border: 1px solid var(--panel-border);
+  color: var(--text);
+  padding: 4px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.board-count.scoring {
+  background: rgba(123, 216, 143, 0.18);
+  border-color: var(--good);
+  color: var(--good);
+  box-shadow: 0 0 12px rgba(123, 216, 143, 0.45);
+}
 .layout-scale { position: relative; flex-shrink: 0; }
 .layout-box { position: absolute; left: 0; top: 0; }
 .layout-box .tile { position: absolute; }
