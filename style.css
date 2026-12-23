@@ -90,14 +90,16 @@ main {
   border: 1px solid var(--panel-border);
   border-radius: 14px;
   min-height: 220px;
+  height: calc(100vh - 255px); /* fixed "camera" viewport; board scales to fit */
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: auto;
+  overflow: hidden;
   padding: 26px;
 }
 .empty-line { color: var(--muted); font-size: 14px; }
-.layout-box { position: relative; flex-shrink: 0; }
+.layout-scale { position: relative; flex-shrink: 0; }
+.layout-box { position: absolute; left: 0; top: 0; }
 .layout-box .tile { position: absolute; }
 
 /* Domino tiles — ivory/bone look with glossy glass pips */

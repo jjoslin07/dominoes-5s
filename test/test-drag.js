@@ -14,7 +14,7 @@ function makeEl(tag) {
     tag, children: [], parentElement: null, style: {},
     _classes: new Set(),
     innerHTML: '', textContent: '', disabled: false, value: '',
-    scrollTop: 0, scrollHeight: 0,
+    scrollTop: 0, scrollHeight: 0, clientWidth: 0, clientHeight: 0,
     appendChild(c) { el.children.push(c); c.parentElement = el; return c; },
     remove() {
       if (el.parentElement) {
@@ -61,7 +61,10 @@ function check(name, cond) {
 }
 
 // ---- load the app ----
-const ctx = { console, Math, Date, setTimeout, clearTimeout, document: documentStub, window: windowStub };
+const ctx = {
+  console, Math, Date, setTimeout, clearTimeout, document: documentStub, window: windowStub,
+  getComputedStyle: () => ({ paddingLeft: '0px', paddingRight: '0px', paddingTop: '0px', paddingBottom: '0px' }),
+};
 vm.createContext(ctx);
 for (const f of ['game.js', 'ai.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(base, f), 'utf8'), ctx, { filename: f });
@@ -70,8 +73,9 @@ vm.runInContext(`
   globalThis.__app = {
     get game() { return game; },
     get anchors() { return endAnchors; },
+    get boardScale() { return boardScale; },
     humanTurnActive, legalMovesForTile,
-    startDrag, onDragMove, onDragUp,
+    startDrag, onDragMove, onDragUp, renderLine,
     same: (a, b) => sameTile(a, b),
   };
 `, ctx);
@@ -120,6 +124,20 @@ function dragToAndDrop(tile, x, y) {
     dragToAndDrop(move.tile, anchor.x, anchor.y);
     check('end drop plays the tile on that end', app.game.layout.nodes.size === onBoard0 + 1);
     check('end drop removes tile from hand', app.game.players[0].hand.length === hand0 - 1);
+  }
+
+  // Case 3: auto-zoom — a cramped viewport must scale the board down to fit.
+  {
+    const line = documentStub.getElementById('line');
+    line.clientWidth = 50; line.clientHeight = 30; // smaller than any single tile
+    app.renderLine();
+    const wrap = line.children[line.children.length - 1];
+    check('layout-scale wrapper is used for the board', !!(wrap && wrap._classes.has('layout-scale')));
+    const box = wrap && wrap.children[0];
+    check('board is scaled down when it overflows the viewport',
+      !!(box && box.style.transform && /^scale\(0\./.test(box.style.transform)));
+    check('boardScale tracks the applied fit scale', app.boardScale > 0 && app.boardScale < 1);
+    line.clientWidth = 0; line.clientHeight = 0; // back to headless defaults
   }
 
   // The user's exact complaint: no floating clone left behind after a drop.

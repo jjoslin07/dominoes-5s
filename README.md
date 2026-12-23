@@ -17,6 +17,7 @@ python3 -m http.server 8080
 - AI difficulty: Easy (random-ish), Medium (heuristic), Hard (Monte Carlo tree search)
 - Teaching mode: the **Hint** button shows the best move *and explains why* (immediate scores, setting up future scores, spinner/arm control, pip-count management). The AI coach panel also narrates what every bot did and why.
 - Drag a tile onto any open end to play it (tap/click works too, with a picker when a tile fits several ends)
+- Auto-zoom: the table is a fixed viewport and the whole line scales down as it grows, so the entire playing field is always visible without scrolling
 - Full spinner rules: T-shaped doubles, sides-must-fill-before-ends, scoring of all open arm ends
 
 ## Rules implemented
@@ -46,4 +47,5 @@ test/             headless Node tests (no framework)
 ```sh
 node test/test-fives.js        # rules, scoring, full games, MCTS
 node test/test-collisions.js   # verifies tile placement never overlaps
+node test/test-drag.js         # drag & drop through the real UI code + auto-zoom
 ```

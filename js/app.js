@@ -16,6 +16,7 @@ let bannerTimer = null;
 let pendingTile = null;   // tile highlighted by Hint or awaiting an end choice
 let drag = null;          // { tile, srcEl, legal:Set, startX, startY, clone, over }
 let endAnchors = [];      // [{ x, y, node, edge, el }] in layout-box css px
+let boardScale = 1;       // current fit-to-viewport scale of the layout box
 
 const $ = id => document.getElementById(id);
 const fmt = t => `[${t[0]}|${t[1]}]`;
@@ -149,7 +150,31 @@ function renderLine() {
     endAnchors.push({ x, y, node: end.node, edge: end.edge, el: dot });
   }
 
-  lineEl.appendChild(box);
+  // Auto-zoom: scale the whole board down so the entire line always fits in
+  // the visible table area — the camera never needs to scroll.
+  const avail = boardAvail();
+  const scale = avail ? Math.min(1, avail.w / boxW, avail.h / boxH) : 1;
+  boardScale = scale;
+  const wrap = document.createElement('div');
+  wrap.className = 'layout-scale';
+  wrap.style.width = boxW * scale + 'px';
+  wrap.style.height = boxH * scale + 'px';
+  if (scale < 1) {
+    box.style.transform = `scale(${scale})`;
+    box.style.transformOrigin = 'top left';
+  }
+  wrap.appendChild(box);
+  lineEl.appendChild(wrap);
+}
+
+// Available pixel space inside the table area for the (unscaled) board.
+function boardAvail() {
+  const el = $('line');
+  if (!el.clientWidth || !el.clientHeight) return null; // headless stub
+  const cs = getComputedStyle(el);
+  const px = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  const py = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  return { w: el.clientWidth - px, h: el.clientHeight - py };
 }
 
 function renderHand() {
@@ -300,7 +325,7 @@ function dropTargetAt(x, y, legal) {
   for (const a of endAnchors) {
     if (!legal.has(`${a.node.id}:${a.edge}`)) continue;
     const boxRect = a.el.parentElement.getBoundingClientRect();
-    const ax = boxRect.left + a.x, ay = boxRect.top + a.y;
+    const ax = boxRect.left + a.x * boardScale, ay = boxRect.top + a.y * boardScale;
     const d = Math.hypot(x - ax, y - ay);
     if (d < bestD) { bestD = d; best = a; }
   }
@@ -442,6 +467,13 @@ function showBanner(title, msg, btnLabel, fn) {
 }
 
 // ---------- init ----------
+
+// Refit the board (auto-zoom) when the window resizes.
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (game && !drag) renderLine(); }, 120);
+});
 
 $('btn-new').addEventListener('click', newGame);
 $('btn-hint').addEventListener('click', () => {
