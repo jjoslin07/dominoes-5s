@@ -8,7 +8,7 @@ const PIP_POS = {
   3: [24, 50], 4: [50, 50], 5: [76, 50],
   6: [24, 76], 7: [50, 76], 8: [76, 76],
 };
-const CELL = 46; // px per half-cell (tile height / tile half-width)
+const UNIT = 23; // px per grid unit (a tile is a 4x2 or 2x4 block = 92x46px)
 
 let game = null;
 let botTimer = null;
@@ -201,8 +201,8 @@ function drawFromBoneyard() {
 function layoutBounds() {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const n of game.layout.nodes.values()) {
-    const w = isVertOrient(n.orient) ? 1 : 2;
-    const h = isVertOrient(n.orient) ? 2 : 1;
+    const w = isVertOrient(n.orient) ? 2 : 4;
+    const h = isVertOrient(n.orient) ? 4 : 2;
     minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + w - 1);
     minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y + h - 1);
   }
@@ -219,8 +219,8 @@ function renderLine() {
     return;
   }
   const b = layoutBounds();
-  const boxW = (b.maxX - b.minX + 1) * CELL;
-  const boxH = (b.maxY - b.minY + 1) * CELL;
+  const boxW = (b.maxX - b.minX + 1) * UNIT;
+  const boxH = (b.maxY - b.minY + 1) * UNIT;
   // Auto-zoom: the camera scale is computed first so markers can keep a
   // constant on-screen size at any zoom. The whole board scales down so the
   // entire line always fits in the visible table area — no scrolling.
@@ -234,8 +234,9 @@ function renderLine() {
 
   for (const n of L.nodes.values()) {
     const el = tileEl(n.tile, n.orient);
-    const left = (n.x - b.minX) * CELL;
-    const top = isVertOrient(n.orient) ? (b.maxY - n.y - 1) * CELL : (b.maxY - n.y) * CELL;
+    const vert = isVertOrient(n.orient);
+    const left = (n.x - b.minX) * UNIT;
+    const top = (b.maxY + 1 - (n.y + (vert ? 4 : 2))) * UNIT;
     el.style.left = left + 'px';
     el.style.top = top + 'px';
     if (n.spinner) {
@@ -253,8 +254,8 @@ function renderLine() {
   const dotPx = Math.max(14, Math.min(48, 14 / scale));
   for (const end of L.openEnds()) {
     const pt = L.endPoint(end.node, end.edge);
-    const x = (pt.x - b.minX) * CELL;
-    const y = ((b.maxY + 1) - pt.y) * CELL;
+    const x = (pt.x - b.minX) * UNIT;
+    const y = ((b.maxY + 1) - pt.y) * UNIT;
     const dot = document.createElement('div');
     dot.className = 'end-dot';
     dot.style.left = x + 'px';
