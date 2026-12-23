@@ -71,6 +71,16 @@ select, button {
   padding: 6px 10px;
   font-size: 13px;
 }
+input[type="text"] {
+  background: #0f1714;
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  width: 110px;
+}
+input[type="text"]:focus { outline: none; border-color: var(--accent); }
 button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: default; }

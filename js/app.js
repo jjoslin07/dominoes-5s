@@ -30,8 +30,7 @@ function newGame() {
   clearTimeout(bannerTimer);
   const numPlayers = parseInt($('sel-players').value, 10);
   const target = parseInt($('sel-target').value, 10);
-  const names = ['You'];
-  for (let i = 1; i < numPlayers; i++) names.push(`Bot ${i}`);
+  const names = [myName(), ...botNames(numPlayers - 1)];
   game = new FivesGame({ numPlayers, targetScore: target, names });
   game.players[0].human = true;
   pendingTile = null;
@@ -50,6 +49,39 @@ function startNextHand() {
 
 const difficulty = () => $('sel-difficulty').value;
 const coachEnabled = () => !!$('coach-toggle').checked;
+
+// ---------- player / bot names ----------
+
+// Domino-flavored name pool; a random subset is drawn for the bots each game.
+const BOT_NAMES = ['Muggins', 'Rig', 'Pip', 'Bones', 'Niner', 'Dommo', 'Saucer', 'Jackpot'];
+
+function botNames(count) { return shuffle(BOT_NAMES.slice()).slice(0, count); }
+
+function myName() {
+  const v = $('name-input').value.trim();
+  return v || 'You';
+}
+
+// Ask for the player's name on first load; afterwards the saved value (or the
+// field's current value) is used. The field can be edited at any time.
+(function initName() {
+  let saved = null;
+  try { saved = localStorage.getItem('fives-name'); } catch (e) { /* headless */ }
+  if (saved === null && typeof prompt === 'function') {
+    const entered = prompt('What should we call you?', 'You');
+    saved = (entered && entered.trim()) ? entered.trim().slice(0, 16) : 'You';
+    try { localStorage.setItem('fives-name', saved); } catch (e) { /* ignore */ }
+  }
+  $('name-input').value = saved || 'You';
+})();
+
+$('name-input').addEventListener('input', () => {
+  if (game && game.players[0]) { game.players[0].name = myName(); render(); }
+});
+$('name-input').addEventListener('change', () => {
+  const v = $('name-input').value.trim();
+  if (v) { try { localStorage.setItem('fives-name', v); } catch (e) { /* ignore */ } }
+});
 
 // ---------- rendering ----------
 
