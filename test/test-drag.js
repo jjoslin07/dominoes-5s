@@ -74,7 +74,7 @@ vm.runInContext(`
     get game() { return game; },
     get anchors() { return endAnchors; },
     get boardScale() { return boardScale; },
-    humanTurnActive, legalMovesForTile, doHumanMove, newGame,
+    humanTurnActive, legalMovesForTile, doHumanMove, newGame, render, drawFromBoneyard,
     startDrag, onDragMove, onDragUp, renderLine,
     legalEndsNear, dropReach,
     same: (a, b) => sameTile(a, b),
@@ -84,9 +84,12 @@ const app = ctx.__app;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitForHumanTurn() {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 200; i++) {
     const g = app.game;
-    if (g && app.humanTurnActive() && g.legalMoves().length > 0) return g;
+    if (g && app.humanTurnActive() && !g.mustDraw()) return g;
+    // Interactive draw: pull face-down tiles until one fits (or the pass
+    // auto-resolves when the boneyard runs out).
+    if (g && app.humanTurnActive() && g.mustDraw() && g.boneyard.length > 0) app.drawFromBoneyard();
     await sleep(100);
   }
   throw new Error('never reached a playable human turn');
@@ -97,7 +100,12 @@ async function waitForMultiEndTurn() {
   for (let i = 0; i < 300; i++) {
     if (app.game && app.game.gameOver) app.newGame();
     const g = app.game;
-    if (g && app.humanTurnActive() && !g.mustDraw()) {
+    if (g && app.humanTurnActive()) {
+      if (g.mustDraw()) {
+        if (g.boneyard.length > 0) app.drawFromBoneyard();
+        await sleep(100);
+        continue;
+      }
       for (const t of g.players[0].hand) {
         const ms = app.legalMovesForTile(t).filter(m => m.node);
         if (ms.length >= 2) return { g, tile: t, moves: ms };
@@ -204,6 +212,39 @@ function dragToAndDrop(tile, x, y) {
       pk.children.length = 0; pk.classList.add('hidden');
     }
     lineEl.clientWidth = 0; lineEl.clientHeight = 0;
+  }
+
+  // Case 5: interactive boneyard — a stuck player draws face-down tiles one
+  // at a time (with the flip animation) until one fits or the pile is empty.
+  {
+    const g = await waitForHumanTurn();
+    // Sabotage the hand: shelve every currently playable tile so nothing fits.
+    while (!g.mustDraw() && g.players[0].hand.length > 1) {
+      const fit = g.legalMoves()[0];
+      if (!fit) break;
+      const idx = g.players[0].hand.findIndex(t => app.same(t, fit.tile));
+      if (idx < 0) break;
+      g.boneyard.push(g.players[0].hand.splice(idx, 1)[0]);
+    }
+    if (g.mustDraw() && g.boneyard.length > 0) {
+      app.render();
+      const boneEl = documentStub.getElementById('boneyard');
+      check('boneyard renders face-down tiles', boneEl.children.some(c => c._classes.has('tile-back')));
+      check('boneyard is in draw mode when stuck', boneEl.classList.contains('draw-mode'));
+      const boneBefore = g.boneyard.length;
+      const handBefore = g.players[0].hand.length;
+      app.drawFromBoneyard();
+      check('one click draws exactly one tile',
+        app.game.boneyard.length === boneBefore - 1 && app.game.players[0].hand.length === handBefore + 1);
+      check('drawn tile lands in the hand face-down to flip over',
+        documentStub.getElementById('hand').children.some(c => c._classes.has('flipper')));
+      let guard = 0;
+      while (app.game.mustDraw() && app.game.boneyard.length > 0 && guard++ < 40) app.drawFromBoneyard();
+      check('drawing continues until a tile fits or the boneyard empties',
+        !app.game.mustDraw() || app.game.boneyard.length === 0);
+    } else {
+      console.log('  skip  case 5 (no stuck state available this run)');
+    }
   }
 
   // The user's exact complaint: no floating clone left behind after a drop.

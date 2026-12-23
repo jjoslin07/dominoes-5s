@@ -17,6 +17,7 @@ let pendingTile = null;   // tile highlighted by Hint or awaiting an end choice
 let drag = null;          // { tile, srcEl, legal:Set, startX, startY, clone, over }
 let endAnchors = [];      // [{ x, y, node, edge, el }] in layout-box css px
 let boardScale = 1;       // current fit-to-viewport scale of the layout box
+let justDrew = null;      // tile that flips over in the hand on the next render
 
 const $ = id => document.getElementById(id);
 const fmt = t => `[${t[0]}|${t[1]}]`;
@@ -89,9 +90,66 @@ function render() {
   $('status-line').textContent = `Round ${game.roundNum} · target ${game.targetScore} · boneyard ${game.boneyard.length}`;
   renderLine();
   renderHand();
+  renderBoneyard();
   renderScores();
   renderLog();
   updateActionBar();
+}
+
+// Boneyard: a deck of face-down tiles off to the right of the hand. In draw
+// mode (your turn, nothing playable) the top tile pulses — click to draw.
+function renderBoneyard() {
+  const el = $('boneyard');
+  el.innerHTML = '';
+  const n = game.boneyard.length;
+  const drawMode = humanTurnActive() && game.mustDraw() && n > 0;
+  if (drawMode) el.classList.add('draw-mode'); else el.classList.remove('draw-mode');
+  if (n === 0) {
+    const e = document.createElement('span');
+    e.className = 'bone-empty';
+    e.textContent = 'boneyard empty';
+    el.appendChild(e);
+    return;
+  }
+  const shown = Math.min(n, 10);
+  for (let i = 0; i < shown; i++) {
+    const d = document.createElement('div');
+    d.className = 'tile-back' + (i === shown - 1 ? ' top' : '');
+    d.style.left = (4 + i * 2.5) + 'px';
+    d.style.top = (16 - i * 1.5) + 'px';
+    d.style.zIndex = String(i);
+    el.appendChild(d);
+  }
+  const badge = document.createElement('span');
+  badge.className = 'bone-count';
+  badge.textContent = String(n);
+  el.appendChild(badge);
+  if (drawMode) el.onclick = drawFromBoneyard; else el.onclick = null;
+}
+
+// One click = one draw. The tile flips over in the hand; if it fits you must
+// play it now, otherwise keep drawing until the boneyard runs out (pass).
+function drawFromBoneyard() {
+  if (!humanTurnActive() || !game.mustDraw()) return;
+  const t = game.draw();
+  if (!t) return; // empty boneyard — afterTurn handles the pass
+  justDrew = t;
+  render();
+  if (!game.mustDraw()) {
+    pendingTile = t; // the drawn tile is the only playable one — it's your move
+    setCoach(`You drew [${t[0]}|${t[1]}] — it fits, so you must play it now. Drag it onto the open end.`, []);
+  } else {
+    setCoach(`You drew [${t[0]}|${t[1]}] — it doesn't fit. Click another face-down tile.`, []);
+    if (game.boneyard.length === 0) {
+      // Ran out of draws: pass after a beat.
+      botTimer = setTimeout(() => {
+        setCoach('The boneyard is empty and nothing fits — you pass.', []);
+        game.resolveDrawTurn();
+        render();
+        afterTurn();
+      }, 900);
+    }
+  }
 }
 
 function layoutBounds() {
@@ -189,20 +247,38 @@ function renderHand() {
   const p = game.players[0];
   const myTurn = humanTurnActive();
   $('hand-label').textContent = myTurn
-    ? 'Your turn — drag a glowing tile onto an open end (or tap it).'
+    ? (game.mustDraw()
+        ? (game.boneyard.length > 0
+            ? 'No playable tile — click the face-down boneyard tiles to draw one at a time.'
+            : 'No playable tile and the boneyard is empty — you will pass.')
+        : 'Your turn — drag a glowing tile onto an open end (or tap it).')
     : `Your hand · ${pipsOfTotal(p.hand)} pips`;
 
   const playableKeys = new Set();
   if (myTurn) for (const m of game.legalMoves()) playableKeys.add(tileKey(m.tile));
 
   for (const t of p.hand) {
-    const el = tileEl(t, 'H');
-    if (myTurn && playableKeys.has(tileKey(t))) el.classList.add('playable');
-    else if (myTurn) el.classList.add('dimmed');
-    if (pendingTile && sameTile(pendingTile, t)) el.classList.add('suggested');
-    el.addEventListener('pointerdown', e => startDrag(e, el, t));
-    handEl.appendChild(el);
+    const tile = tileEl(t, 'H');
+    if (myTurn && playableKeys.has(tileKey(t))) tile.classList.add('playable');
+    else if (myTurn) tile.classList.add('dimmed');
+    if (pendingTile && sameTile(pendingTile, t)) tile.classList.add('suggested');
+    let holder = tile;
+    if (justDrew && sameTile(justDrew, t)) {
+      // Land face-down, then flip over to reveal the pips.
+      const flip = document.createElement('div');
+      flip.className = 'flipper';
+      const back = document.createElement('div');
+      back.className = 'tile-back flip-back';
+      tile.classList.add('flip-front');
+      flip.appendChild(back);
+      flip.appendChild(tile);
+      setTimeout(() => flip.classList.add('flipped'), 40);
+      holder = flip;
+    }
+    holder.addEventListener('pointerdown', e => startDrag(e, tile, t));
+    handEl.appendChild(holder);
   }
+  justDrew = null;
 }
 
 function renderScores() {
@@ -446,8 +522,18 @@ function afterTurn() {
   if (!cur.human) {
     botTimer = setTimeout(botTurn, 750);
   } else if (game.mustDraw()) {
-    // Forced draw sequence — resolve it automatically.
-    botTimer = setTimeout(() => { game.resolveDrawTurn(); render(); afterTurn(); }, 900);
+    if (game.boneyard.length === 0) {
+      // Nothing left to draw — pass after a beat.
+      botTimer = setTimeout(() => {
+        setCoach('You have no playable tile and the boneyard is empty — you pass.', []);
+        game.resolveDrawTurn();
+        render();
+        afterTurn();
+      }, 900);
+    } else {
+      // Interactive draw: the player picks face-down tiles one at a time.
+      setCoach(`You have no playable tile. Click the face-down boneyard tiles (right of your hand) to draw one at a time until one fits.`, []);
+    }
   }
 }
 
